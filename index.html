@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>故障藝術工作室 Glitch Studio — 像素排序與資料彎折</title>
+<style>
+:root{--bg:#0d0f14;--card:#171b24;--ink:#eef1f6;--mut:#9aa6b8;--acc:#ff2e88;--acc2:#22d3ee;--line:#2a3142}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header{padding:20px 16px 8px;max-width:1100px;margin:auto}h1{margin:0;font-size:1.7rem}h1 span{color:var(--acc);text-shadow:2px 0 var(--acc2)}
+.sub{color:var(--mut);margin:.35rem 0 0}main{max-width:1100px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:860px){.grid{grid-template-columns:350px 1fr}}
+label{display:block;font-size:.88rem;color:var(--mut);margin:10px 0 4px}
+select,input[type=range],input[type=file],input[type=text],input[type=number]{width:100%}
+select,input[type=text],input[type=number]{background:#10131b;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+button{background:var(--acc);color:#fff;border:0;border-radius:9px;padding:10px 13px;font-weight:700;cursor:pointer}
+button.ghost{background:#242b3c;color:var(--ink)}button.cy{background:var(--acc2);color:#04222a}
+button:disabled{opacity:.45;cursor:not-allowed}button:active{transform:translateY(1px)}
+canvas{width:100%;height:auto;display:block;background:#000;border-radius:10px;border:1px solid var(--line)}
+figure{margin:0}figcaption{color:var(--mut);font-size:.88rem;margin:0 0 6px}
+.compare{display:grid;grid-template-columns:1fr;gap:12px}@media(min-width:640px){.compare{grid-template-columns:1fr 1.6fr}}
+.val{color:var(--ink);font-weight:700}.note{color:var(--mut);font-size:.88rem}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+footer{max-width:1100px;margin:auto;padding:0 16px 30px;color:var(--mut);font-size:.85rem}
+#history{font-size:.85rem;color:var(--mut);margin:8px 0 0;padding-left:18px}
+</style>
+</head>
+<body>
+<header>
+<h1>故障藝術工作室 <span>Glitch Studio</span></h1>
+<p class="sub">像素排序、資料彎折、頻道錯位與掃描線 — 用可重現的種子，把「壞掉」變成作品。</p>
+</header>
+<main>
+<div class="grid">
+<section class="card" aria-label="控制面板">
+<label>內建生成圖案</label>
+<select id="selPattern">
+<option value="landscape">生成風景（漸層・圓・山稜）</option>
+<option value="blocks">色塊拼貼</option>
+<option value="rings">同心圓環</option>
+<option value="bars">彩色直條</option>
+</select>
+<label>上傳自己的圖片（僅在本機處理，不上傳）</label>
+<input type="file" id="fileInput" accept="image/*">
+<label>隨機種子 Seed（相同種子 = 相同結果）</label>
+<div class="row">
+<input type="text" id="inpSeed" value="glitch-42">
+<button id="btnRandomSeed" class="ghost" type="button">🎲 換種子</button>
+</div>
+<h3 style="margin:18px 0 0">像素排序 Pixel Sorting</h3>
+<div class="row">
+<div><label>方向</label><select id="selSortDir"><option value="row">橫列 Row</option><option value="column">直欄 Column</option></select></div>
+<div><label>排序依據</label><select id="selSortBy"><option value="brightness">亮度</option><option value="hue">色相</option><option value="saturation">飽和度</option><option value="red">紅色通道</option></select></div>
+</div>
+<label>閾值下限 <span class="val" id="vLow">60</span></label>
+<input type="range" id="rngLow" min="0" max="255" value="60">
+<label>閾值上限 <span class="val" id="vHigh">200</span></label>
+<input type="range" id="rngHigh" min="0" max="255" value="200">
+<label><input type="checkbox" id="chkReverse" style="width:auto"> 反向排序（大→小）</label>
+<div class="btns"><button id="btnSort">執行像素排序</button></div>
+<h3 style="margin:18px 0 0">資料彎折與錯位</h3>
+<label>效果強度 <span class="val" id="vAmount">24</span></label>
+<input type="range" id="rngAmount" min="1" max="80" value="24">
+<div class="btns">
+<button id="btnChannel" class="cy">RGB 頻道錯位</button>
+<button id="btnDisplace" class="cy">列位移撕裂</button>
+<button id="btnDatabend" class="cy">資料彎折（區塊重排）</button>
+<button id="btnScanline" class="cy">掃描線＋RGB 分離</button>
+<button id="btnNoise" class="cy">種子噪點</button>
+</div>
+<div class="btns">
+<button id="btnUndo" class="ghost">↩ 復原 Undo</button>
+<button id="btnReset" class="ghost">重設原圖</button>
+<button id="btnDownload" class="ghost">下載 PNG</button>
+</div>
+<p class="note" id="status">就緒。效果可疊加，每一步都能復原。</p>
+<ol id="history"></ol>
+</section>
+<section class="card">
+<div class="compare">
+<figure><figcaption>原圖 Original</figcaption><canvas id="cvOrig" width="480" height="360"></canvas></figure>
+<figure><figcaption id="capResult">故障結果 Result</figcaption><canvas id="cvResult" width="480" height="360"></canvas></figure>
+</div>
+<p class="note">小訣竅：像素排序只排序「指標落在閾值區間內」的連續片段，區間越窄，拖曳出的條紋越克制；把上下限拉滿（0–255）則整列／整欄全排序。所有隨機效果都由種子決定，記下種子就能重現同一張作品。</p>
+</section>
+</div>
+<section class="card">
+<h2 style="margin-top:0">原理速記</h2>
+<p class="note"><b style="color:var(--ink)">像素排序</b>由 Kim Asendorf 的 ASDFPixelSort 推廣：逐列掃描，把亮度（或色相）落在閾值內的連續像素重新排序，亮部像融化般拖長。
+<b style="color:var(--ink)">資料彎折（databending）</b>本來是直接竄改檔案位元組；這裡以種子驅動的區塊重排／位元組位移安全模擬，不會產生損壞檔案。
+<b style="color:var(--ink)">頻道錯位</b>把 R／B 通道反向平移，模擬色差與訊號延遲；<b style="color:var(--ink)">列位移</b>讓隨機橫帶左右撕裂，是 VHS 追蹤錯誤的招牌。</p>
+</section>
+</main>
+<footer>免責聲明：本網站為非營利教育／娛樂用途；上傳圖片只在您的瀏覽器本機處理，不會傳送到任何伺服器。生成圖案為程式繪製；下載作品若含您上傳的圖片，著作權歸原圖權利人所有，請自行確認使用權利。閃爍／高對比圖案可能引起不適，請斟酌觀看。</footer>
+<script>
+"use strict";
+/* ---------- pure core on plain RGBA arrays ---------- */
+function clamp255(v){return v<0?0:v>255?255:v;}
+function hashSeed(seed){
+  var s=String(seed),h=2166136261>>>0;
+  for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}
+  return h>>>0;
+}
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;
+  var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;};}
+function rngFromSeed(seed){return mulberry32(hashSeed(seed));}
+function brightness(r,g,b){return 0.2126*r+0.7152*g+0.0722*b;}
+function rgbToHsv(r,g,b){
+  r/=255;g/=255;b/=255;
+  var mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn,h=0;
+  if(d>0){if(mx===r)h=((g-b)/d)%6;else if(mx===g)h=(b-r)/d+2;else h=(r-g)/d+4;h*=60;if(h<0)h+=360;}
+  return{h:h,s:mx===0?0:d/mx,v:mx};
+}
+function metricOf(r,g,b,by){
+  if(by==="hue")return rgbToHsv(r,g,b).h/360*255;
+  if(by==="saturation")return rgbToHsv(r,g,b).s*255;
+  if(by==="red")return r;if(by==="green")return g;if(by==="blue")return b;
+  return brightness(r,g,b);
+}
+/* Sort one line of [r,g,b,a] pixels within contiguous in-threshold spans. Pure. */
+function sortLine(line,opts){
+  opts=opts||{};var by=opts.by||"brightness";
+  var low=(opts.low==null?0:opts.low),high=(opts.high==null?255:opts.high);
+  if(low>high){var t=low;low=high;high=t;}
+  var out=line.map(function(p){return p.slice();}),i=0;
+  while(i<out.length){
+    var m=metricOf(out[i][0],out[i][1],out[i][2],by);
+    if(m<low||m>high){i++;continue;}
+    var j=i;
+    while(j<out.length){var mj=metricOf(out[j][0],out[j][1],out[j][2],by);
+      if(mj<low||mj>high)break;j++;}
+    var span=out.slice(i,j);
+    span.sort(function(a,b){var d=metricOf(a[0],a[1],a[2],by)-metricOf(b[0],b[1],b[2],by);
+      return opts.reverse?-d:d;});
+    for(var k=0;k<span.length;k++)out[i+k]=span[k];
+    i=j;
+  }
+  return out;
+}
+function pixelSort(pixels,w,h,opts){
+  opts=opts||{};var out=new Uint8ClampedArray(pixels);
+  function get(x,y){var o=(y*w+x)*4;return[pixels[o],pixels[o+1],pixels[o+2],pixels[o+3]];}
+  function put(x,y,p){var o=(y*w+x)*4;out[o]=p[0];out[o+1]=p[1];out[o+2]=p[2];out[o+3]=p[3];}
+  var x,y,line,sorted;
+  if((opts.direction||"row")==="column"){
+    for(x=0;x<w;x++){line=[];for(y=0;y<h;y++)line.push(get(x,y));
+      sorted=sortLine(line,opts);for(y=0;y<h;y++)put(x,y,sorted[y]);}
+  }else{
+    for(y=0;y<h;y++){line=[];for(x=0;x<w;x++)line.push(get(x,y));
+      sorted=sortLine(line,opts);for(x=0;x<w;x++)put(x,y,sorted[x]);}
+  }
+  return out;
+}
+function channelShift(pixels,w,h,opts){
+  opts=opts||{};
+  var dxR=opts.dxR==null?8:opts.dxR,dyR=opts.dyR||0,dxB=opts.dxB==null?-8:opts.dxB,dyB=opts.dyB||0;
+  var out=new Uint8ClampedArray(w*h*4);
+  function sample(x,y,ch){
+    x=Math.min(w-1,Math.max(0,x));y=Math.min(h-1,Math.max(0,y));
+    return pixels[(y*w+x)*4+ch];}
+  for(var y=0;y<h;y++)for(var x=0;x<w;x++){var o=(y*w+x)*4;
+    out[o]=sample(x-dxR,y-dyR,0);out[o+1]=pixels[o+1];
+    out[o+2]=sample(x-dxB,y-dyB,2);out[o+3]=255;}
+  return out;
+}
+function rowDisplacement(pixels,w,h,opts){
+  opts=opts||{};var amount=opts.amount==null?24:opts.amount;
+  var rng=rngFromSeed(opts.seed==null?"glitch":opts.seed);
+  var out=new Uint8ClampedArray(pixels),y=0;
+  while(y<h){
+    var band=1+Math.floor(rng()*Math.max(1,opts.bandHeight||18));
+    var shift=Math.round((rng()*2-1)*amount);
+    if(rng()<0.35)shift=0; /* leave some bands intact */
+    for(var yy=y;yy<Math.min(h,y+band);yy++)for(var x=0;x<w;x++){
+      var sx=((x-shift)%w+w)%w,so=(yy*w+sx)*4,oo=(yy*w+x)*4;
+      out[oo]=pixels[so];out[oo+1]=pixels[so+1];out[oo+2]=pixels[so+2];out[oo+3]=255;}
+    y+=band;
+  }
+  return out;
+}
+function databend(pixels,w,h,opts){
+  opts=opts||{};var rng=rngFromSeed(opts.seed==null?"bend":opts.seed);
+  var out=new Uint8ClampedArray(pixels);
+  var blocks=opts.blocks==null?14:opts.blocks,amount=opts.amount==null?24:opts.amount;
+  for(var i=0;i<blocks;i++){
+    var bw=8+Math.floor(rng()*Math.max(8,w/3)),bh=4+Math.floor(rng()*Math.max(4,h/6));
+    var sx=Math.floor(rng()*Math.max(1,w-bw)),sy=Math.floor(rng()*Math.max(1,h-bh));
+    var dx=Math.min(w-bw,Math.max(0,sx+Math.round((rng()*2-1)*amount*2)));
+    var dy=Math.min(h-bh,Math.max(0,sy+Math.round((rng()*2-1)*amount)));
+    var mode=Math.floor(rng()*3); /* 0 copy, 1 channel rotate, 2 invert */
+    for(var y=0;y<bh;y++)for(var x=0;x<bw;x++){
+      var so=((sy+y)*w+(sx+x))*4,oo=((dy+y)*w+(dx+x))*4;
+      var r=pixels[so],g=pixels[so+1],b=pixels[so+2];
+      if(mode===1){out[oo]=b;out[oo+1]=r;out[oo+2]=g;}
+      else if(mode===2){out[oo]=255-r;out[oo+1]=255-g;out[oo+2]=255-b;}
+      else{out[oo]=r;out[oo+1]=g;out[oo+2]=b;}
+      out[oo+3]=255;}
+  }
+  return out;
+}
+function scanlineEffect(pixels,w,h,opts){
+  opts=opts||{};var strength=opts.strength==null?0.45:opts.strength;
+  var split=opts.split==null?4:opts.split;
+  var shifted=channelShift(pixels,w,h,{dxR:split,dxB:-split});
+  var out=new Uint8ClampedArray(shifted);
+  for(var y=0;y<h;y++){
+    var f=(y%3===2)?(1-strength):1;
+    for(var x=0;x<w;x++){var o=(y*w+x)*4;
+      out[o]*=f;out[o+1]*=f;out[o+2]*=f;out[o+3]=255;}
+  }
+  return out;
+}
+function seedNoise(pixels,w,h,opts){
+  opts=opts||{};var rng=rngFromSeed(opts.seed==null?"noise":opts.seed);
+  var amount=opts.amount==null?40:opts.amount,out=new Uint8ClampedArray(pixels);
+  for(var i=0;i<w*h;i++){var o=i*4;
+    if(rng()<0.12){var n=(rng()*2-1)*amount;
+      out[o]=clamp255(out[o]+n);out[o+1]=clamp255(out[o+1]+n);out[o+2]=clamp255(out[o+2]+n);}
+    out[o+3]=255;}
+  return out;
+}
+function invert(pixels){var out=new Uint8ClampedArray(pixels);
+  for(var i=0;i<out.length;i+=4){out[i]=255-out[i];out[i+1]=255-out[i+1];out[i+2]=255-out[i+2];out[i+3]=255;}
+  return out;}
+function generateImage(type,w,h,seed){
+  var rng=rngFromSeed(seed==null?"glitch-42":seed);
+  var out=new Uint8ClampedArray(w*h*4);
+  function set(x,y,r,g,b){var o=(y*w+x)*4;out[o]=clamp255(r);out[o+1]=clamp255(g);out[o+2]=clamp255(b);out[o+3]=255;}
+  var circles=[],i;
+  for(i=0;i<9;i++)circles.push({x:rng(),y:rng()*0.7,r:0.05+rng()*0.16,
+    c:[80+rng()*175,60+rng()*160,120+rng()*135]});
+  var blocks=[];
+  for(i=0;i<60;i++)blocks.push({x:rng(),y:rng(),w:0.06+rng()*0.3,h:0.05+rng()*0.25,
+    c:[rng()*255,rng()*255,rng()*255]});
+  for(var y=0;y<h;y++)for(var x=0;x<w;x++){
+    var u=w>1?x/(w-1):0,v=h>1?y/(h-1):0,r,g,b;
+    if(type==="bars"){
+      var hues=[[255,45,85],[255,140,0],[255,220,0],[40,220,120],[0,190,255],[130,80,255],[255,0,200]];
+      var c=hues[Math.floor(u*hues.length)%hues.length],sh=1-v*0.55;
+      set(x,y,c[0]*sh,c[1]*sh,c[2]*sh);}
+    else if(type==="rings"){
+      var d=Math.sqrt((u-.5)*(u-.5)+(v-.5)*(v-.5));
+      var ring=Math.floor(d*26)%4;
+      var cols=[[255,46,136],[34,211,238],[255,220,0],[30,30,60]][ring];
+      var f=1-d*0.5;set(x,y,cols[0]*f,cols[1]*f,cols[2]*f);}
+    else if(type==="blocks"){
+      r=24;g=26;b=38;
+      for(i=0;i<blocks.length;i++){var bl=blocks[i];
+        if(u>=bl.x&&u<bl.x+bl.w&&v>=bl.y&&v<bl.y+bl.h){r=bl.c[0];g=bl.c[1];b=bl.c[2];}}
+      set(x,y,r,g,b);}
+    else{ /* landscape */
+      if(v<0.66){r=40+150*(1-v)+60*u;g=90+90*(1-v);b=200-70*v;}
+      else{var ridge=0.66+0.05*Math.sin(u*11);
+        if(v<ridge){r=40+150*(1-v)+60*u;g=90+90*(1-v);b=200-70*v;}
+        else{var mf=(v-0.66)*2.4;r=30+70*mf;g=90+60*(1-mf)+40*u;b=70+50*mf;}}
+      for(i=0;i<circles.length;i++){var ci=circles[i];
+        var dd=Math.sqrt((u-ci.x)*(u-ci.x)+((v-ci.y)*h/w)*((v-ci.y)*h/w));
+        if(dd<ci.r){var cf=0.55+0.45*(1-dd/ci.r);r=ci.c[0]*cf+40;g=ci.c[1]*cf+30;b=ci.c[2]*cf+40;}}
+      set(x,y,r,g,b);}
+  }
+  return out;
+}
+/* undo history (pure, capped) */
+function createHistory(limit){
+  var stack=[],lim=limit||30;
+  return{
+    push:function(state,label){stack.push({state:state,label:label||""});
+      if(stack.length>lim)stack.shift();},
+    undo:function(){return stack.length?stack.pop():null;},
+    canUndo:function(){return stack.length>0;},
+    size:function(){return stack.length;},
+    labels:function(){return stack.map(function(s){return s.label;});},
+    clear:function(){stack=[];}
+  };
+}
+window.__app={hashSeed:hashSeed,rngFromSeed:rngFromSeed,mulberry32:mulberry32,brightness:brightness,
+ rgbToHsv:rgbToHsv,metricOf:metricOf,sortLine:sortLine,pixelSort:pixelSort,channelShift:channelShift,
+ rowDisplacement:rowDisplacement,databend:databend,scanlineEffect:scanlineEffect,seedNoise:seedNoise,
+ invert:invert,generateImage:generateImage,createHistory:createHistory};
+
+/* ---------- UI (canvas null-guarded) ---------- */
+var state={orig:null,current:null,w:480,h:360,history:createHistory(30),steps:[]};
+function $(id){return document.getElementById(id);}
+function drawTo(canvas,pixels,w,h){
+  if(!canvas)return;canvas.width=w;canvas.height=h;
+  var ctx=null;try{ctx=canvas.getContext&&canvas.getContext("2d");}catch(e){ctx=null;}
+  if(!ctx||typeof ImageData==="undefined")return;
+  try{ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels),w,h),0,0);}catch(e){}
+}
+function seed(){return $("inpSeed").value||"glitch-42";}
+function renderHistory(){
+  var ol=$("history");ol.innerHTML="";
+  state.steps.forEach(function(s){var li=document.createElement("li");li.textContent=s;ol.appendChild(li);});
+  $("btnUndo").disabled=!state.history.canUndo();
+}
+function applyEffect(label,fn){
+  state.history.push(new Uint8ClampedArray(state.current),label);
+  state.current=fn(state.current,state.w,state.h);
+  state.steps.push(label+"（種子："+seed()+"）");
+  drawTo($("cvResult"),state.current,state.w,state.h);
+  $("capResult").textContent="故障結果 — "+label;
+  $("status").textContent="已套用「"+label+"」，共 "+state.steps.length+" 步，可復原。";
+  renderHistory();
+}
+function rebuild(){
+  state.w=480;state.h=360;
+  state.orig=generateImage($("selPattern").value,state.w,state.h,seed());
+  state.current=new Uint8ClampedArray(state.orig);
+  state.history.clear();state.steps=[];
+  drawTo($("cvOrig"),state.orig,state.w,state.h);
+  drawTo($("cvResult"),state.current,state.w,state.h);
+  $("capResult").textContent="故障結果 Result";
+  renderHistory();
+}
+function syncLabels(){
+  $("vLow").textContent=$("rngLow").value;$("vHigh").textContent=$("rngHigh").value;
+  $("vAmount").textContent=$("rngAmount").value;
+}
+function init(){
+  ["rngLow","rngHigh","rngAmount"].forEach(function(id){$(id).addEventListener("input",syncLabels);});
+  $("selPattern").addEventListener("change",rebuild);
+  $("btnRandomSeed").addEventListener("click",function(){
+    $("inpSeed").value="glitch-"+Math.floor(Math.random()*100000);rebuild();
+    $("status").textContent="新種子："+seed()+"（內建圖案已依種子重新生成）。";});
+  $("inpSeed").addEventListener("change",function(){$("status").textContent="種子已設為「"+seed()+"」，之後的效果將可重現。";});
+  $("btnSort").addEventListener("click",function(){
+    var low=+$("rngLow").value,high=+$("rngHigh").value;
+    applyEffect("像素排序",function(p,w,h){return pixelSort(p,w,h,{
+      direction:$("selSortDir").value,by:$("selSortBy").value,
+      low:Math.min(low,high),high:Math.max(low,high),reverse:$("chkReverse").checked});});});
+  $("btnChannel").addEventListener("click",function(){
+    var a=+$("rngAmount").value;
+    applyEffect("RGB 頻道錯位",function(p,w,h){return channelShift(p,w,h,{dxR:a,dxB:-a});});});
+  $("btnDisplace").addEventListener("click",function(){
+    var a=+$("rngAmount").value,s=seed()+"-disp-"+state.steps.length;
+    applyEffect("列位移撕裂",function(p,w,h){return rowDisplacement(p,w,h,{amount:a,seed:s});});});
+  $("btnDatabend").addEventListener("click",function(){
+    var a=+$("rngAmount").value,s=seed()+"-bend-"+state.steps.length;
+    applyEffect("資料彎折",function(p,w,h){return databend(p,w,h,{amount:a,seed:s});});});
+  $("btnScanline").addEventListener("click",function(){
+    var a=Math.max(1,Math.round(+$("rngAmount").value/4));
+    applyEffect("掃描線＋RGB 分離",function(p,w,h){return scanlineEffect(p,w,h,{split:a});});});
+  $("btnNoise").addEventListener("click",function(){
+    var a=+$("rngAmount").value*2,s=seed()+"-noise-"+state.steps.length;
+    applyEffect("種子噪點",function(p,w,h){return seedNoise(p,w,h,{amount:a,seed:s});});});
+  $("btnUndo").addEventListener("click",function(){
+    var prev=state.history.undo();if(!prev)return;
+    state.current=prev.state;state.steps.pop();
+    drawTo($("cvResult"),state.current,state.w,state.h);
+    $("status").textContent="已復原一步，剩 "+state.steps.length+" 步。";renderHistory();});
+  $("btnReset").addEventListener("click",function(){rebuild();$("status").textContent="已重設為原圖。";});
+  $("btnDownload").addEventListener("click",function(){
+    var cv=$("cvResult");
+    if(cv&&cv.toBlob){cv.toBlob(function(blob){if(!blob)return;
+      var a=document.createElement("a");a.href=URL.createObjectURL(blob);
+      a.download="glitch-"+seed()+".png";a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href);},2000);},"image/png");}
+    else $("status").textContent="此環境不支援 PNG 匯出。";});
+  $("fileInput").addEventListener("change",function(ev){
+    var file=ev.target.files&&ev.target.files[0];if(!file)return;
+    var url=URL.createObjectURL(file),img=new Image();
+    img.onload=function(){
+      var scale=Math.min(1,640/img.width);
+      var w=Math.max(1,Math.round(img.width*scale)),h=Math.max(1,Math.round(img.height*scale));
+      var cv=document.createElement("canvas");cv.width=w;cv.height=h;
+      var ctx=null;try{ctx=cv.getContext("2d");}catch(e){}
+      if(!ctx)return;ctx.drawImage(img,0,0,w,h);
+      var data=ctx.getImageData(0,0,w,h);
+      state.w=w;state.h=h;state.orig=new Uint8ClampedArray(data.data);
+      state.current=new Uint8ClampedArray(state.orig);
+      state.history.clear();state.steps=[];
+      URL.revokeObjectURL(url);
+      drawTo($("cvOrig"),state.orig,w,h);drawTo($("cvResult"),state.current,w,h);
+      renderHistory();$("status").textContent="已載入上傳圖片（"+w+"×"+h+"，僅本機處理）。";};
+    img.src=url;});
+  syncLabels();rebuild();
+}
+var __inited=false;function initOnce(){if(__inited)return;__inited=true;init();}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initOnce);
+initOnce(); /* script sits after the DOM it wires up */
+</script>
+</body>
+</html>
